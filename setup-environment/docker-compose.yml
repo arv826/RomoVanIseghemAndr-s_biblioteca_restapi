@@ -1,0 +1,53 @@
+services:
+  mysql:
+    container_name: mysql
+    image: mysql:8.0
+    restart: always
+    ports:
+      - 3306:3306
+    volumes:
+      - "../data/mysql-data:/var/lib/mysql"
+      - "../init.sql:/docker-entrypoint-initdb.d/init.sql"
+    command: --event-scheduler=ON
+    environment:
+      MYSQL_ROOT_PASSWORD: "${MYSQL_ROOT_PASSWORD}"
+      MYSQL_DATABASE: "${MYSQL_DATABASE}"
+      MYSQL_USER: "${MYSQL_USER}"
+      MYSQL_PASSWORD: "${MYSQL_PASSWORD}"
+    healthcheck:
+      test:
+        [
+          "CMD", "mysqladmin", "ping", "-h", "localhost",
+          "-u", "root", "-p${MYSQL_ROOT_PASSWORD}",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  python:
+    container_name: api_biblioteca
+    depends_on:
+      mysql:
+        condition: service_healthy
+    build:
+      context: .
+      dockerfile: Dockerfile
+    volumes:
+      - "../api:/app"
+    ports:
+      - "8000:8000"
+    env_file:
+      - ../api/.env
+
+  web:
+    container_name: web_biblioteca
+    image: php:8.2-apache
+    depends_on:
+      - python
+    ports:
+      - "8080:80"
+    volumes:
+      - "../web:/var/www/html"
+    # curl_exec necesita la extensión curl habilitada
+    command: >
+      bash -c "docker-php-ext-install curl 2>/dev/null || true && apache2-foreground"
