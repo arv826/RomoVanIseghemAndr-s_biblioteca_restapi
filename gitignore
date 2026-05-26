@@ -1,0 +1,17 @@
+# Datos de MySQL — nunca subir a GitHub
+data/
+data/mysql-data/
+
+# Variables de entorno
+api/.env
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+
+# Sistemas operativos
+.DS_Store
+Thumbs.db
