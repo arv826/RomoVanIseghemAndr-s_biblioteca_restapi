@@ -1,0 +1,315 @@
+## PARTE 1 — Microsoft Access
+
+### Qué te piden siempre
+- Crear una BD con tablas relacionadas
+- Diagrama relacional con integridad referencial
+- Formulario con consulta parametrizada
+
+### Cómo crear las tablas
+
+1. **Identifica las entidades** del enunciado (sustantivos principales: Serie, Artista, Usuario...)
+2. **Identifica los atributos** de cada una (lo que se "guarda" de cada entidad)
+3. **Identifica las relaciones** entre entidades:
+   - "Una serie tiene varios artistas" → tabla intermedia (Reparto)
+   - "Cada serie tiene una calificación" → FK en Serie apuntando a Calificacion
+4. Los campos autonuméricos e id únicos → tipo **Autonumérico** en Access
+5. Las FK → tipo **Número** (entero largo)
+
+### Cómo crear el diagrama relacional
+
+1. Ve a **Herramientas de base de datos → Relaciones**
+2. Añade todas las tablas
+3. Arrastra el campo PK de una tabla al campo FK de otra
+4. En tanala ven que aparece:
+   - Marca **"Exigir integridad referencial"**
+   - Marca **"Actualizar en cascada los campos relacionados"**
+   - Elige la cardinalidad (1 a varios = línea con infinito)
+
+### Cómo crear el formulario con consulta parametrizada
+
+**Primero crea la consulta:**
+1. Crear → Diseño de consulta → añade la tabla
+2. Añade las columnas que pide el enunciado
+3. En la fila "Criterios" del campo de filtro escribe:
+   ```
+   >[Formularios]![NombreFormulario]![NombreCuadroTexto]
+   ```
+   Esto lee el valor del cuadro de texto del formulario en tiempo real.
+4. Guarda la consulta con un nombre descriptivo
+
+**Luego crea el formulario:**
+1. Crear → Formulario en blanco
+2. Añade un **Cuadro de texto** — ponle de etiqueta lo que pide el enunciado
+3. Añade un **Botón de comando**
+4. En el evento "Al hacer clic" del botón → Macro → **AbrirConsulta** → selecciona tu consulta
+
+**Captura que piden:**
+- Formulario en **modo diseño** con las propiedades del cuadro de texto visibles (pestaña "Todas")
+- Consulta en **modo diseño** donde se vean las columnas, tablas y la fila Criterios
+
+---
+
+## PARTE 2 — Diagrama MySQL Workbench + Script SQL
+
+### Metodología para el diagrama
+
+1. **Parte del diagrama de Access** (las mismas entidades) y añade lo nuevo
+2. Para cada entidad nueva que pide el enunciado:
+   - ¿Tiene id propio? → PK INT AUTO_INCREMENT
+   - ¿Se relaciona con otras? → FK INT NOT NULL
+3. Para relaciones **muchos a muchos** (una serie tiene varios géneros):
+   - Tabla intermedia con las dos FK como PK compuesta
+4. Para relaciones **uno a muchos** (un usuario hace muchos comentarios):
+   - FK en el lado "muchos" apuntando al "uno"
+
+### Patrón de cardinalidades que siempre piden
+
+| Situación del enunciado | Cardinalidad | Implementación |
+|---|---|---|
+| "Cada X debe tener un Y" | 1:1 obligatorio | FK NOT NULL |
+| "Un X puede tener varios Y" | 1:N | FK en tabla Y |
+| "Una X puede tener varios Y y viceversa" | N:M | Tabla intermedia |
+| "Los géneros de una serie pueden ser varios" | N:M | Tabla (idSerie, genero) |
+
+### Cómo generar el script SQL desde Workbench
+
+1. Con el diagrama abierto: **Database → Forward Engineer**
+2. Siguiente → Siguiente → selecciona tu esquema → Siguiente
+3. Copia el SQL generado o guárdalo como archivo
+
+### Patrón de script SQL que siempre funciona
+
+```sql
+CREATE DATABASE IF NOT EXISTS NombreBD;
+USE NombreBD;
+
+-- Primero las tablas sin FK (catálogos)
+CREATE TABLE Calificacion (
+    calificacion VARCHAR(45) PRIMARY KEY
+);
+
+-- Luego las tablas con FK
+CREATE TABLE Serie (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    titulo VARCHAR(45),
+    -- ... resto de campos ...
+    calificacion VARCHAR(45) NOT NULL,
+    FOREIGN KEY (calificacion) REFERENCES Calificacion(calificacion)
+        ON UPDATE CASCADE ON DELETE RESTRICT
+);
+
+-- Las tablas intermedias siempre al final
+CREATE TABLE Reparto (
+    idSerie   INT NOT NULL,
+    idArtista INT NOT NULL,
+    personaje VARCHAR(45),
+    PRIMARY KEY (idSerie, idArtista),
+    FOREIGN KEY (idSerie)   REFERENCES Serie(id)   ON UPDATE CASCADE,
+    FOREIGN KEY (idArtista) REFERENCES Artista(id) ON UPDATE CASCADE
+);
+```
+
+**Regla de oro:** crear siempre las tablas en orden, de las que no tienen FK a las que sí las tienen. Si no, dará error de FK no encontrada.
+
+---
+
+## PARTE 3 — Consultas SQL
+
+### 3a — Consultas con JOINs, GROUP BY y HAVING
+
+El patrón que siempre sigue este tipo de consulta:
+
+```
+"Cantidad de X con condición Y, clasificadas por Z. Solo los que tengan más de N"
+```
+
+Se traduce en:
+
+```sql
+SELECT
+    z.campo_nombre,           -- lo que se muestra (nombre, no id)
+    COUNT(DISTINCT x.id) AS total
+FROM TablaZ z
+JOIN TablaIntermedia i ON z.id = i.idZ
+JOIN TablaX x ON i.idX = x.id
+WHERE condicion_y             -- filtro ANTES de agrupar
+GROUP BY z.id, z.campo_nombre
+HAVING COUNT(DISTINCT x.id) > N;  -- filtro DESPUÉS de agrupar
+```
+
+**Diferencia clave WHERE vs HAVING:**
+- `WHERE` filtra filas **antes** de agrupar (ej: valoracion >= 4, pais = 'Italia')
+- `HAVING` filtra grupos **después** de agrupar (ej: que hayan participado en más de 5 series)
+
+### 3b — Procedimiento almacenado
+
+Estructura que siempre tienen:
+
+```sql
+DELIMITER //
+
+CREATE PROCEDURE NombreProcedimiento(
+    IN parametro1 TIPO,
+    IN parametro2 TIPO
+)
+BEGIN
+    -- 1. Declarar variables si necesitas guardar datos intermedios
+    DECLARE v_algo TIPO;
+
+    -- 2. Hacer la operación principal (INSERT, UPDATE...)
+    INSERT INTO Tabla (...) VALUES (...);
+
+    -- 3. Actualizar datos derivados (medias, contadores...)
+    UPDATE OtraTabla
+    SET campo = (SELECT calculo FROM Tabla WHERE condicion)
+    WHERE id = parametro;
+END//
+
+DELIMITER ;
+```
+
+**Cuándo usar variables DECLARE:**
+- Cuando necesitas guardar un valor intermedio para usarlo después (ej: el id del nuevo registro, la media calculada)
+
+### 3c — Trigger
+
+Estructura estándar de un trigger AFTER INSERT:
+
+```sql
+DELIMITER //
+
+CREATE TRIGGER NombreTrigger
+AFTER INSERT ON TablaQueDisparaElTrigger
+FOR EACH ROW
+BEGIN
+    -- NEW.campo accede al valor recién insertado
+    -- Actualizar la tabla afectada usando NEW.campo como referencia
+    UPDATE TablaAfectada
+    SET campoAActualizar = (
+        SELECT calculo
+        FROM TablaQueDisparaElTrigger
+        WHERE idRelacion = NEW.idRelacion
+    )
+    WHERE id = NEW.idRelacion;
+END//
+
+DELIMITER ;
+```
+
+**Puntos clave:**
+- `NEW.campo` → valor del registro que se acaba de insertar
+- `OLD.campo` → valor anterior (solo en BEFORE UPDATE / AFTER UPDATE / AFTER DELETE)
+- `AFTER INSERT` → se ejecuta después de que el INSERT ha tenido éxito (los datos ya están en la tabla)
+- Nunca hagas INSERT/UPDATE en la misma tabla que dispara el trigger (bucle infinito)
+
+---
+
+## PARTE 4 — Endpoint API REST (Slim Framework PHP)
+
+### 4a — Cómo especificar un endpoint
+
+Siempre incluye estos apartados:
+
+```
+Método HTTP:  GET / POST / PUT / DELETE
+Ruta:         /recurso/{parametro}
+Parámetros:   {id} — integer — requerido/opcional — descripción
+Body:         JSON con campos (solo en POST/PUT)
+              { "campo": tipo, ... }
+Respuestas:
+  200 OK      → cuando encuentra el recurso
+  201 Created → cuando crea un recurso (POST exitoso)
+  404 Not Found → cuando no existe el recurso buscado
+  400 Bad Request → cuando faltan datos o son incorrectos
+  500 Internal Server Error → error de BD
+```
+
+### 4b — Patrón de implementación en Slim
+
+**GET por id (consulta):**
+```php
+$app->get('/recurso/{id}', function ($request, $response, $args) {
+    global $mysqli;
+
+    $id = (int) $args['id'];  // SIEMPRE castear a int para evitar inyección
+
+    $stmt = $mysqli->prepare("SELECT * FROM Tabla WHERE id = ?");
+    if (!$stmt) {
+        // Error preparando consulta → 500
+        $response->getBody()->write(json_encode(['error' => 'Error en la consulta']));
+        return $response->withHeader('Content-Type', 'application/json')->withStatus(500);
+    }
+
+    $stmt->bind_param("i", $id);   // "i" = integer, "s" = string, "d" = double
+    $stmt->execute();
+    $resultado = $stmt->get_result()->fetch_assoc();
+
+    if ($resultado) {
+        $response->getBody()->write(json_encode($resultado));
+        return $response->withHeader('Content-Type', 'application/json')->withStatus(200);
+    } else {
+        $response->getBody()->write(json_encode(['error' => 'No encontrado']));
+        return $response->withHeader('Content-Type', 'application/json')->withStatus(404);
+    }
+});
+```
+
+**POST (creación):**
+```php
+$app->post('/recurso', function ($request, $response) {
+    global $mysqli;
+
+    $data = $request->getParsedBody();  // Lee el JSON del body
+
+    $stmt = $mysqli->prepare("INSERT INTO Tabla (campo1, campo2) VALUES (?, ?)");
+    $stmt->bind_param("ss", $data['campo1'], $data['campo2']);
+
+    if ($stmt->execute()) {
+        $data['id'] = $stmt->insert_id;
+        $response->getBody()->write(json_encode($data));
+        return $response->withHeader('Content-Type', 'application/json')->withStatus(201);
+    } else {
+        $response->getBody()->write(json_encode(['error' => $stmt->error]));
+        return $response->withHeader('Content-Type', 'application/json')->withStatus(500);
+    }
+});
+```
+
+### Cómo evitar inyección SQL — los dos métodos
+
+| Método | Cómo | Cuándo usarlo |
+|---|---|---|
+| Cast a entero | `$id = (int) $args['id']` | Siempre que el parámetro sea numérico |
+| Prepared statement | `prepare()` + `bind_param()` | Siempre para strings y en general |
+
+**Nunca hagas esto** (vulnerable a inyección):
+```php
+// MAL — inyectable
+$resultado = $mysqli->query("SELECT * FROM Tabla WHERE id = " . $args['id']);
+
+// MAL — inyectable
+$resultado = $mysqli->query("SELECT * FROM Tabla WHERE nombre = '" . $data['nombre'] . "'");
+```
+
+**Los tipos de bind_param:**
+- `"i"` → integer
+- `"s"` → string
+- `"d"` → double (decimal)
+- `"b"` → blob
+- Se combinan: `"si"` para (string, integer), `"ss"` para dos strings, etc.
+
+---
+
+## Resumen rápido para el examen
+
+| Pregunta | Lo más importante |
+|---|---|
+| Access tablas | Orden de creación: primero catálogos, luego las que tienen FK |
+| Access diagrama | Integridad referencial + actualización en cascada en TODAS |
+| Access formulario | Criterio de la consulta: `>[Formularios]![Form]![Txtcampo]` |
+| Workbench SQL | Mismo orden: sin FK primero, intermedias al final |
+| Consulta GROUP BY | WHERE antes de agrupar, HAVING después |
+| Procedimiento | DECLARE variables → operación → actualizar derivados |
+| Trigger | AFTER INSERT, usar NEW.campo, no modificar la misma tabla |
+| Endpoint spec | Método + ruta + params + body + todas las respuestas posibles |
+| Endpoint código | SIEMPRE prepare() + bind_param(), nunca concatenar strings |
